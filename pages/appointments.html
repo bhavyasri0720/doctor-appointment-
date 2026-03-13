@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Appointments - CareConnect</title>
+    <link rel="stylesheet" href="../styles.css">
+    <style>
+        .appt-card {
+            background-color: var(--card-bg);
+            border-left: 5px solid var(--primary-color);
+            box-shadow: var(--shadow);
+            padding: 20px;
+            margin-bottom: 15px;
+            border-radius: 4px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .status-badge {
+            background-color: #e8f5e9;
+            color: #2e7d32;
+            padding: 5px 10px;
+            border-radius: 15px;
+            font-weight: bold;
+            font-size: 0.9rem;
+        }
+
+        .no-appt {
+            text-align: center;
+            color: #777;
+            margin-top: 50px;
+        }
+
+        @media (max-width: 600px) {
+            .appt-card {
+                flex-direction: column;
+                text-align: flex-start;
+                align-items: flex-start;
+                gap: 10px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <nav>
+        <a href="../index.html" class="logo">CareConnect</a>
+        <button class="mobile-menu-btn">☰</button>
+        <ul class="nav-links">
+            <li><a href="../index.html">Home</a></li>
+            <li><a href="doctors.html">Doctors</a></li>
+            <li><a href="appointments.html" class="active">My Appointments</a></li>
+        </ul>
+    </nav>
+
+    <div class="container">
+        <h2 class="text-center mt-20 mb-20">Your Appointments</h2>
+
+        <div id="clearContainer" class="text-center mb-20" style="display: none;">
+            <button onclick="clearData()" class="btn" style="background-color: #e74c3c;">Clear All Appointments</button>
+        </div>
+
+        <div id="appointmentsList" style="max-width: 800px; margin: 0 auto;">
+            <!-- JS Injection -->
+        </div>
+        </div>
+    </div>
+
+    <!-- Feedback Modal -->
+    <div id="feedbackModal" class="modal-overlay">
+        <div class="feedback-modal">
+            <button onclick="closeFeedbackModal()" class="close-modal">&times;</button>
+            <h2 style="margin-bottom: 10px;">Your Feedback</h2>
+            <p style="color: var(--text-muted); font-size: 0.95rem; margin-bottom: 1rem;">How was your experience with <strong id="modalDocName" style="color: var(--primary-color);"></strong>?</p>
+            
+            <div class="star-rating">
+                <input type="radio" name="rating" id="star5" value="5"><label for="star5" title="Amazing">★</label>
+                <input type="radio" name="rating" id="star4" value="4"><label for="star4" title="Good">★</label>
+                <input type="radio" name="rating" id="star3" value="3"><label for="star3" title="Average">★</label>
+                <input type="radio" name="rating" id="star2" value="2"><label for="star2" title="Poor">★</label>
+                <input type="radio" name="rating" id="star1" value="1"><label for="star1" title="Very Poor">★</label>
+            </div>
+
+            <textarea id="feedbackComment" class="feedback-textarea" placeholder="Share your experience here... (Optional)"></textarea>
+
+            <div style="display: flex; gap: 12px; justify-content: center;">
+                <button onclick="closeFeedbackModal()" class="btn btn-secondary" style="background: #f1f5f9; color: #475569;">Cancel</button>
+                <button onclick="submitFeedback()" class="btn" style="min-width: 140px;">Submit Review</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="../script.js?v=38"></script>
+    <script>
+        requireAuth('patient');
+        const user = getCurrentUser();
+        const list = document.getElementById('appointmentsList');
+        const allAppointments = getAppointments();
+
+        let currentFeedbackId = null;
+
+        function renderAppointments() {
+            const list = document.getElementById('appointmentsList');
+            const clearContainer = document.getElementById('clearContainer');
+            if (!list) return;
+
+            // Fetch fresh data
+            const allAppointments = getAppointments();
+            const appointments = allAppointments.filter(appt => {
+                if (!appt.patientName || !user.name) return false;
+                const pName = appt.patientName.trim().toLowerCase();
+                const uName = user.name.trim().toLowerCase();
+                return pName === uName || uName.startsWith(pName) || pName.startsWith(uName);
+            });
+
+            list.innerHTML = '';
+            
+            if (appointments.length === 0) {
+                if (clearContainer) clearContainer.style.display = 'none';
+                list.innerHTML = `<div class="no-appt">
+                    <h3 style="color: #666;">No appointments yet.</h3>
+                    <p style="color: #999;">Go to the Doctors page to book your first appointment.</p>
+                    <a href="doctors.html" class="btn" style="margin-top:20px; text-decoration: none;">Book Now</a>
+                </div>`;
+            } else {
+                if (clearContainer) clearContainer.style.display = 'block';
+                
+                // Sort by latest first
+                const sortedAppts = [...appointments].sort((a, b) => (b.id || 0) - (a.id || 0));
+                
+                sortedAppts.forEach(appt => {
+                    try {
+                        const card = document.createElement('div');
+                        card.className = 'appt-card';
+                        
+                        const feedback = typeof getFeedback === 'function' ? getFeedback(appt.id) : null;
+
+                        const rating = feedback && typeof feedback.rating === 'number' ? feedback.rating : 0;
+                        const stars = '★'.repeat(rating) + '☆'.repeat(5 - rating);
+
+                        card.innerHTML = `
+                            <div class="appt-info">
+                                <h3 style="margin-bottom: 5px; color: var(--primary-color);">${appt.doctorName || 'Doctor'}</h3>
+                                <p style="margin: 3px 0; color: #666;"><strong>Specialty:</strong> ${appt.doctorSpec || 'Consultant'}</p>
+                                <p style="margin: 3px 0;"><strong>Date:</strong> ${appt.date || 'N/A'}</p>
+                                <p style="margin: 3px 0;"><strong>Time:</strong> ${appt.time || 'N/A'}</p>
+                                <p style="margin: 3px 0; font-size: 0.9rem; color: #888;"><strong>Patient:</strong> ${appt.patientName || 'N/A'}</p>
+                                <span class="status-badge" style="background: var(--secondary-color); color: var(--primary-color); padding: 4px 8px; border-radius: 4px; font-weight: bold; font-size: 0.8rem; display: inline-block; margin-top: 5px;">${appt.status || 'Pending'}</span>
+                                <div style="margin-top:8px; font-size:0.7rem; color:#bbb;">Ref ID: ${appt.id}</div>
+                            </div>
+                            <div class="appt-actions" style="text-align: right; min-width: 200px;">
+                                ${feedback ? `
+                                    <div class="feedback-display" style="background: rgba(0,0,0,0.05); padding: 12px; border-radius: 8px; margin-top: 10px; border: 1px solid #eee;">
+                                        <div class="stars" style="color: #f59e0b; font-size: 1.2rem; margin-bottom: 5px;">${stars}</div>
+                                        <p style="font-style: italic; color: #444; font-size: 0.9rem; margin: 0;">"${feedback.comment || 'No comment'}"</p>
+                                    </div>
+                                ` : `
+                                    <button onclick="openFeedbackModal('${appt.id}', '${(appt.doctorName || 'Doctor').replace(/'/g, "\\'")}')" class="feedback-btn" style="margin-top: 10px;">
+                                        ★ Rate & Review
+                                    </button>
+                                `}
+                            </div>
+                        `;
+                        list.appendChild(card);
+                    } catch (err) {
+                        console.error("Error rendering card:", err);
+                    }
+                });
+            }
+        }
+
+        function openFeedbackModal(apptId, docName) {
+            currentFeedbackId = apptId;
+            document.getElementById('modalDocName').innerText = docName;
+            document.getElementById('feedbackModal').style.display = 'flex';
+            // Reset modal
+            document.querySelectorAll('input[name="rating"]').forEach(input => input.checked = false);
+            document.getElementById('feedbackComment').value = '';
+        }
+
+        function closeFeedbackModal() {
+            document.getElementById('feedbackModal').style.display = 'none';
+        }
+
+        function submitFeedback() {
+            const ratingInput = document.querySelector('input[name="rating"]:checked');
+            if (!ratingInput) {
+                alert("Please select a star rating.");
+                return;
+            }
+            
+            const rating = parseInt(ratingInput.value);
+            const comment = document.getElementById('feedbackComment').value;
+            
+            console.log("Saving feedback for appointment:", currentFeedbackId, "Rating:", rating);
+            
+            // Explicitly check for function in global scope
+            const saveFn = window.saveFeedback || (typeof saveFeedback === 'function' ? saveFeedback : null);
+            
+            if (saveFn) {
+                try {
+                    saveFn(currentFeedbackId, rating, comment);
+                    alert("Thank you for your feedback!");
+                    closeFeedbackModal();
+                    renderAppointments();
+                } catch (err) {
+                    console.error("Feedback Save Error:", err);
+                    alert("Failed to save feedback: " + err.message);
+                }
+            } else {
+                console.error("saveFeedback function not found in global scope");
+                alert("System Error: Feedback function missing. Please refresh the page (Ctrl+F5) to clear cache.");
+            }
+        }
+
+        renderAppointments();
+    </script>
+</body>
+
+</html>
